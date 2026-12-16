@@ -422,6 +422,22 @@ const DEFS=`<defs><radialGradient id="shine" cx="35%" cy="28%" r="75%"><stop off
  <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter></defs>`;
 
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+/* usage log (Caleb's ask, Dec 16, 2026: "make sure you record it"): one anonymous row per event in Supabase table ij_events
+   (Wide Net project). Random player id kept in this browser + a per-load visit id, device type, referring site, ?src= tag.
+   No names, emails or cookies. Insert-only, capped at 600 rows per player a day. Local test copies skip it unless the URL has ?ev=1. */
+const IJ_SB='https://cxooszmbqabouhlgtmmk.supabase.co',IJ_SBK='sb_publishable_rrvOvF_953x8g--mlIEYIw_dlRi9BUE';
+const IJ_RET=!!store.get('ij-pid');
+const IJ_PID=(()=>{let p=store.get('ij-pid');if(!p||!/^[0-9a-f-]{36}$/.test(p)){p=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g,()=>(Math.random()*16|0).toString(16));store.set('ij-pid',p)}return p})();
+const IJ_VISIT=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2),IJ_T0=Date.now();
+const IJ_DEV=/iPad|Tablet/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)?'tablet':/Mobi|Android|iPhone/i.test(navigator.userAgent)?'phone':'computer';
+const IJ_REF=(()=>{try{const r=document.referrer&&new URL(document.referrer);return r&&r.host!==location.host?r.host.slice(0,120):null}catch(e){return null}})();
+const IJ_SRC=(()=>{try{const q=new URLSearchParams(location.search);return (q.get('src')||q.get('utm_source')||'').slice(0,60)||null}catch(e){return null}})();
+const IJ_OFF=(/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)||location.protocol==='file:'||/dev\.html/.test(location.pathname))&&!/[?&]ev=1\b/.test(location.search);
+const ijWhat=()=>MODE?'m:'+MODE.id:P?(P.topic?(P.redo?'r:':'t:')+P.topic.id:'p:'+P.id):null;
+function ev(kind,o){if(IJ_OFF)return;o=o||{};try{const row={player:IJ_PID,visit:IJ_VISIT,kind,what:(o.what||ijWhat()||'').slice(0,80)||null,scene:o.scene?String(o.scene).slice(0,80):null,ok:o.ok??null,first_try:o.first??null,detail:o.detail||null,device:IJ_DEV,ref:IJ_REF,src:IJ_SRC,site:location.host.slice(0,80),return_visitor:IJ_RET};
+  fetch(IJ_SB+'/rest/v1/ij_events',{method:'POST',keepalive:true,headers:{apikey:IJ_SBK,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify(row)}).catch(()=>{})}catch(e){}}
+window.ev=ev;ev('open',{what:(location.hash.match(/[ptmr]=[a-z0-9-]+/)||[''])[0]||null});
+{let left=false;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!left){left=true;ev('leave',{detail:{secs:Math.round((Date.now()-IJ_T0)/1000)}})}else if(document.visibilityState==='visible')left=false})}
 let PROG={};try{PROG=JSON.parse(store.get('ij-prog')||'{}')}catch(e){}
 /* saved runs: one per player (p=id), topic (t=id) and topic redo (r=id) in localStorage 'ij-runs', so opening one never
    wipes another. 'ij-last' names the most recent one (the start screen's Continue). */
@@ -521,11 +537,11 @@ let LASTROUTE='',LASTT=0;function route(){const nw=Date.now();if(location.href==
   else if(m&&m[1]==='m'&&MODES.find(x=>x.id===m[2])){if(window.closeIntro)closeIntro();if(!MODE||MODE.id!==m[2])startMode(m[2]);else if(/&x=/.test(location.hash)){if(panel.querySelector('.plist')&&!panel.querySelector('.cmd-deck'))try{MODE.start()}catch(e){console.error(e)}}else if(MODE.pop)MODE.pop()}else home();LASTROUTE=location.href;LASTT=Date.now()}
 window.addEventListener('popstate',route);window.addEventListener('hashchange',route);
 function sortedTopics(){return TOPICS.slice().sort((a,b)=>(a.order||99)-(b.order||99))}
-function startMode(id){const m=MODES.find(x=>x.id===id);if(!m)return home();clearIdle();newGen();clearCheck();RESUMEQ=null;P=null;SCENES=[];MODE=m;const keepX=location.hash.match(/&x=[a-z0-9]+/);setHash(id,'m');if(keepX)try{history.replaceState(null,'',location.hash+keepX[0])}catch(e){}$('#dots').innerHTML='';
+function startMode(id){const m=MODES.find(x=>x.id===id);if(!m)return home();ev('start_mode',{what:'m:'+id});clearIdle();newGen();clearCheck();RESUMEQ=null;P=null;SCENES=[];MODE=m;const keepX=location.hash.match(/&x=[a-z0-9]+/);setHash(id,'m');if(keepX)try{history.replaceState(null,'',location.hash+keepX[0])}catch(e){}$('#dots').innerHTML='';
   $('#back').disabled=false;$('#back').textContent='Home';$('#next').disabled=true;$('#body').style.visibility='hidden';
   try{m.start()}catch(e){console.error('mode',id,e);home()}}
 function stopMode(){if(MODE){try{MODE.stop&&MODE.stop()}catch(e){console.error(e)}MODE=null}}
-function startTopic(id,alt){const t0=TOPICS.find(x=>x.id===id);if(!t0)return home();stopMode();const t=alt?Object.assign(Object.create(t0),alt):t0;
+function startTopic(id,alt){const t0=TOPICS.find(x=>x.id===id);if(!t0)return home();stopMode();ev('start_topic',{what:(alt?'r:':'t:')+id});const t=alt?Object.assign(Object.create(t0),alt):t0;
   const sc=[{id:'_intro',title:t.name,where:'Study by topic',clock:'-',narr:t.blurb||'',extra:`<div class="goal"><b class="h">What this covers</b><ul class="recap">${(t.covers||[]).map(c=>`<li>${c}</li>`).join('')}</ul><p style="margin:.5em 0 0">You will switch between players as the story needs them. The banner tells you who you are in each scene.</p></div>`,go:'Start',
      draw(){let h='<rect width="900" height="560" fill="var(--node)"/>';const ps=[...new Set(t.items.map(it=>Array.isArray(it)?it[0]:it._from).filter(Boolean))].map(id=>PLAYERS.find(p=>p.id===id)).filter(Boolean);
        ps.forEach((p,i)=>{const x=450+(i-(ps.length-1)/2)*Math.min(150,760/Math.max(1,ps.length));let ic='';try{ic=p.icon(0,0)}catch(e){}h+=`<g transform="translate(${x},250) scale(.8)">${ic}</g><text x="${x}" y="330" class="sublbl">${p.name.replace(/^The /,'')}</text>`});
@@ -535,7 +551,7 @@ function startTopic(id,alt){const t0=TOPICS.find(x=>x.id===id);if(!t0)return hom
     c._as=c.as||p.as||p.name||'';c._mark=p.mark;c._bug=c.bug||p.bug;c.final=false;if(ictx)c._ctx=ictx;sc.push(c)});
   sc.push({id:'_end',final:true,title:'Topic complete',where:t.name,clock:'-',narr:t.wrap||'That is the whole thread for this part of the course.',take:'',draw(){return '<rect width="900" height="560" fill="var(--node)"/><text x="450" y="280" class="lbl" style="font-size:26px">'+t.name+'</text><text x="450" y="312" class="sublbl">Topic complete</text>'}});
   RESUMEQ=null;P={id:'t-'+id+(alt?'-redo':''),name:t.name,topic:t,load0:t.load0??20,redo:!!alt,redoIdx:alt?alt.idx:null};SCENES=sc;CH=SCENES.filter(s=>s.chal).length;newRid();
-  Object.assign(ST,{i:0,stars:0,wrong:0,peak:P.load0,solved:{},tried:{},seen:{},log:[],ord:{},ctx:{},rest:false,_floor:null,_noReset:false});setLoad(P.load0);TRAIL=[];P._last=undefined;drawBody();$('#body').style.visibility='';
+  Object.assign(ST,{i:0,stars:0,wrong:0,peak:P.load0,solved:{},tried:{},seen:{},log:[],ord:{},ctx:{},rest:false,_floor:null,_noReset:false,_evFin:0});setLoad(P.load0);TRAIL=[];P._last=undefined;drawBody();$('#body').style.visibility='';
   $('#who').textContent='Topic: '+t.name;ST._shown=undefined;if(!alt)setHash(id,'t');show(0)}
 const isRev=s=>{const v=ST.solved[kid(s)];return !!s.chal&&!!v&&!!v.rev};
 const isMiss=s=>{const k=kid(s),v=ST.solved[k];return !!s.chal&&!!(ST.tried[k]||v)&&!(v&&(v.first||v.rev))};
@@ -549,8 +565,8 @@ function redoMisses(){if(!P||!P.topic)return;const t0=TOPICS.find(x=>x.id===P.to
   saveRun();try{history.pushState(null,'','#r='+t0.id)}catch(e){}startTopic(t0.id,redoAlt(t0.id,idx))}
 function playRest(){const j=SCENES.findIndex(notPlayed);if(j<0)return;ST.rest=true;TRAIL=[];show(j)}
 function start(id){const p=PLAYERS.find(x=>x.id===id);if(!p)return home();stopMode();RESUMEQ=null;P=p;SCENES=p.scenes;CH=SCENES.filter(s=>s.chal).length;
-  newRid();Object.assign(ST,{i:0,stars:0,wrong:0,peak:p.load0??20,solved:{},tried:{},seen:{},log:[],ord:{},ctx:{},rest:false,_floor:null,_noReset:false});setLoad(p.load0??20);TRAIL=[];drawBody();$('#body').style.visibility='';
-  $('#who').textContent='Playing as: '+p.name.replace(/^The /,'the ');ST._shown=undefined;meterLabel();setHash(id);show(0)}
+  newRid();Object.assign(ST,{i:0,stars:0,wrong:0,peak:p.load0??20,solved:{},tried:{},seen:{},log:[],ord:{},ctx:{},rest:false,_floor:null,_noReset:false,_evFin:0});setLoad(p.load0??20);TRAIL=[];drawBody();$('#body').style.visibility='';
+  $('#who').textContent='Playing as: '+p.name.replace(/^The /,'the ');ST._shown=undefined;meterLabel();setHash(id);show(0);ev('start_player',{what:'p:'+id})}
 let SHOWN_AT=0;
 async function show(i){if(!SCENES.length)return;i=+i;if(!(i>=0&&i<SCENES.length))i=0;clearIdle();newGen();clearCheck();ST.i=i;const sc=SCENES[i];SHOWN_AT=Date.now();ST.ctx=ST.ctx||{};
   if(P&&P.topic){Object.keys(ST.solved).forEach(k=>{if(!k.includes(':'))delete ST.solved[k]});if(ST.solved[kid(sc)])ST.solved[sc.id]=ST.solved[kid(sc)];sc._ctxShow=null;
@@ -571,7 +587,7 @@ async function show(i){if(!SCENES.length)return;i=+i;if(!(i>=0&&i<SCENES.length)
   if(sc.table)h+=sc.table;
   if(sc.extra&&!(P&&P.topic&&sc._from))h+=sc.extra;
   if(i===0&&!sc.extra&&!(P&&P.topic))h+=`<div class="goal"><b class="h">How this works</b>Each scene asks what your cell (or the body) does next. Get it right and the infection shrinks. Get it wrong and you see what goes wrong, and the infection grows. A first-try answer earns a star.</div>`;
-  if(sc.final){ST.rest=false;h+=P&&P.topic?topicFinale():finale()}
+  if(sc.final){ST.rest=false;if(!ST._evFin){ST._evFin=1;ev('finish',{detail:{stars:ST.stars,of:CH,wrong:ST.wrong,all:SCENES.every(s=>!s.chal||ST.solved[kid(s)])}})}h+=P&&P.topic?topicFinale():finale()}
   /* the reveal link sits outside #chal, so a player's own hint() that rewrites #chal cannot remove it */
   if(sc.chal)h+=`<div class="q">${sc.chal.q}</div><div id="chal"></div>${!solved&&(sc.chal.type==='order'||sc.chal.type==='find')?REVEAL:''}<div id="fbk"></div>`;
   else if(sc.take)h+=`<div class="take"><b class="h">The point</b>${sc.take}</div>${sc.map?`<a class="maplink" href="${MAP}${sc.map}" target="_blank" rel="noopener">See it on the Big Picture map &#8599;</a>`:''}`;
@@ -590,7 +606,7 @@ function rperm(n){const a=[...Array(n).keys()];if(n<2)return a;for(let t=0;t<60;
 function nudge(el){if(!el||!el.classList)return;el.classList.remove('nudge');void el.getBoundingClientRect();el.classList.add('nudge');setTimeout(()=>el.classList.remove('nudge'),450)}
 function shuf(a,noId){const b=a.slice();for(let t=0;t<6;t++){for(let i=b.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}if(!noId||b.length<2||b.some((x,i)=>x!==a[i]))break}return b}
 function buildChal(sc){const c=sc.chal,box=$('#chal');ST.tried=ST.tried||{};let first=!ST.tried[kid(sc)];
-  const fail=(why)=>{if(first){first=false}ST.tried[kid(sc)]=1;ST.wrong++;setLoad(ST.load+(c.type==='order'?5:10));setTimeout(()=>saveRun(),0);grow(c.type==='order'?1:2);$('#fbk').innerHTML=`<div class="fb bad"><b class="h">What happens</b>${why}</div>`;seeFb()};
+  const fail=(why)=>{ev('answer',{scene:kid(sc),ok:false,first});if(first){first=false}ST.tried[kid(sc)]=1;ST.wrong++;setLoad(ST.load+(c.type==='order'?5:10));setTimeout(()=>saveRun(),0);grow(c.type==='order'?1:2);$('#fbk').innerHTML=`<div class="fb bad"><b class="h">What happens</b>${why}</div>`;seeFb()};
   if(c.type==='choice'){const opts=shuf(c.opts.map((o,k)=>({...o,k})));
     box.innerHTML=`<div class="opts">${opts.map(o=>`<button class="opt" data-k="${o.k}">${o.t}</button>`).join('')}</div>`;
     box.querySelectorAll('.opt').forEach(b=>b.onclick=async()=>{const o=c.opts[+b.dataset.k];
@@ -662,7 +678,7 @@ function wireReveal(sc){const b=$('#reveal');if(!b)return;b.onclick=async()=>{if
   else{let hit=null;for(const el of stage.querySelectorAll('.tc')){const i=/^t\d+$/.test(el.id)?+el.id.slice(1):el.id;let r;try{r=c.check(i,el)}catch(e){continue}if(r&&r.ok){hit={i,r,el};break}}
     if(hit){hit.el.classList.add('glow');stage.querySelectorAll('.tc').forEach(x=>x.onclick=null);await solve(sc,false,hit.r.why,hit.i,{rev:true})}}}}
 /* record a solve: state, star, saved run. Runs once per scene; an order puzzle calls it the moment Check is pressed */
-function record(sc,first,rev){const k=kid(sc);if(ST.solved[k])return false;ST.solved[k]={first:!!first,rev:!!rev};if(sc._from)ST.solved[sc.id]=ST.solved[k];if(first)ST.stars++;
+function record(sc,first,rev){const k=kid(sc);if(ST.solved[k])return false;ev('answer',{scene:k,ok:true,first:!!first,detail:rev?{shown:true}:null});ST.solved[k]={first:!!first,rev:!!rev};if(sc._from)ST.solved[sc.id]=ST.solved[k];if(first)ST.stars++;
   if(P&&P.redo&&first){const pr=RUNS['t='+P.topic.id];if(pr&&!(pr.solved&&pr.solved[k]===1)){pr.fixed=pr.fixed||{};pr.fixed[k]=1;writeRuns()}}
   ST.log.push({t:sc.title,first:!!first,rev:!!rev});hud(sc);saveProg();saveRun();const rv=$('#reveal');if(rv)rv.remove();document.body.classList.remove('ordering');return true}
 async function solve(sc,first,why,arg,o){o=o||{};const g0=GEN;const rv=$('#reveal');if(rv)rv.remove();
@@ -7754,7 +7770,7 @@ function showMissions(){try{if(/&x=/.test(location.hash))history.replaceState(nu
   panel.querySelectorAll('.pcard').forEach(b=>b.onclick=()=>brief(b.dataset.m));stage.querySelectorAll('.mpick').forEach(g=>g.onclick=()=>brief(g.dataset.m));
   $('#back').disabled=false;$('#back').textContent='Home';$('#next').disabled=true;$('#next').textContent='Pick a mission';$('#dots').innerHTML=''}
 function dotsSet(){if(!S)return;const n=M().phases.length;$('#dots').innerHTML=Array.from({length:n},(_,i)=>`<i class="${SCREEN==='brief'?'':i<S.pi||(i===S.pi&&SCREEN==='result')?'d':i===S.pi?'c':''}"></i>`).join('')}
-function brief(mid){const m=MISSIONS.find(x=>x.id===mid);if(!m)return;try{if(!/&x=/.test(location.hash))history.pushState({cmd:1},'',location.hash.split('&')[0]+'&x='+mid);else history.replaceState({cmd:1},'',location.hash.split('&')[0]+'&x='+mid)}catch(e){}TOK++;clearIdle();BUSY=false;S=newState(m);SCREEN='brief';SEED=1;
+function brief(mid){const m=MISSIONS.find(x=>x.id===mid);if(!m)return;if(window.ev)ev('mission_start',{scene:mid});try{if(!/&x=/.test(location.hash))history.pushState({cmd:1},'',location.hash.split('&')[0]+'&x='+mid);else history.replaceState({cmd:1},'',location.hash.split('&')[0]+'&x='+mid)}catch(e){}TOK++;clearIdle();BUSY=false;S=newState(m);SCREEN='brief';SEED=1;
   stage.innerHTML=DEFS+BG[m.bg]()+(m.deco?m.deco():'')+'<g id="inv"></g><rect width="900" height="560" fill="url(#tis)" pointer-events="none"/><g id="fx"></g>';
   syncUnits(false);idle(()=>units().forEach(u=>{if(Math.random()<.35){const A=ARENA[m.bg];moveTo(u,clamp(+u.dataset.x+rand(-12,12),A[0],A[2]),clamp(+u.dataset.y+rand(-10,10),A[1],A[3]),1800,'ease-in-out')}}),2100);
   $('#body').style.visibility='';TRAIL=[];drawBody();bodyGo(m.body);
@@ -7818,7 +7834,7 @@ function holdNote(S){const m=S.m,lab=m.meter.toLowerCase(),a=Math.round(S.grewFr
   else if(strongHolds&&idealRose(m,S.pi))t=`The ${lab} rose from ${a} to ${b}. A strong plan holds here too: nothing on hand works yet, so this rise is the price of waiting for the right cells.`;
   else t=`Waiting has a cost: the ${lab} rose from ${a} to ${b} while you held.${strongHolds?' A strong plan can hold here only because its earlier moves had already stopped the rise.':''}`;
   return `<div class="fb ${b<=a||strongHolds?'good':'bad'}"><b class="h">Held</b>You sent nothing this phase and kept your energy. ${t}</div>`}
-function debrief(){const m=M();SCREEN='debrief';TOK++;BUSY=false;const sc=score(S);
+function debrief(){const m=M();SCREEN='debrief';TOK++;BUSY=false;const sc=score(S);if(window.ev)ev('mission_end',{scene:m.id,ok:!!sc.cleared,detail:{stars:sc.s}});
   const prev=BEST[m.id];if(prev==null||sc.s>prev){BEST[m.id]=sc.s;store.set(KEY,JSON.stringify(BEST))}
   hudSet(PH(S).clock,ustars(sc.s));stage.querySelectorAll('#fx > *').forEach(e=>e.remove());if(sc.cleared)units().forEach(killU);setLoad(S.inf);
   banner(sc.ban,ustars(sc.s));
